@@ -89,8 +89,9 @@ func TestCategoryRowTicksAllItsItems(t *testing.T) {
 	}
 	key(m, "space")
 	if !m.selected[0] || !m.selected[1] || !m.selected[2] {
-		t.Fatalf("category tick should select all: %v", m.selected)
+		t.Fatalf("category tick should select all, even while folded: %v", m.selected)
 	}
+	key(m, "l") // open the category
 	key(m, "down")
 	key(m, "down")
 	key(m, "space") // untick wt2
@@ -164,6 +165,7 @@ func TestSmallItemsFoldedAndInUseKept(t *testing.T) {
 	if m.selected[1] || !m.selected[0] {
 		t.Errorf("section toggle touched the in-use item: %v", m.selected)
 	}
+	m.opened = map[string]bool{catKey(secYourCall, sweep.CatDev): true}
 	key(m, "s")
 	if !strings.Contains(m.View(), "tiny venv") {
 		t.Error("S should show the smaller items")
@@ -187,5 +189,58 @@ func TestEmptyTrashOnlyOffersWhatWeMoved(t *testing.T) {
 	key(m, "n")
 	if m.phase != phaseDone {
 		t.Error("n should go back without deleting")
+	}
+}
+
+func TestModePickerDefaultsToDeveloper(t *testing.T) {
+	var started []sweep.Mode
+	m := &model{selected: map[int]bool{}, expanded: map[int]bool{}, width: 120, height: 30, phase: phasePickMode,
+		startScan: func(md sweep.Mode) { started = append(started, md) }}
+	if v := m.View(); !strings.Contains(v, "(•) 1  Developer") {
+		t.Fatalf("developer should be preselected:\n%s", v)
+	}
+	key(m, "enter")
+	if m.phase != phaseScanning || len(started) != 1 || started[0] != sweep.ModeDev {
+		t.Fatalf("enter should scan in developer mode, got %v", started)
+	}
+	m = &model{selected: map[int]bool{}, expanded: map[int]bool{}, width: 120, height: 30, phase: phasePickMode,
+		startScan: func(md sweep.Mode) { started = append(started, md) }}
+	key(m, "down")
+	key(m, "enter")
+	if started[1] != sweep.ModeMedia {
+		t.Errorf("down + enter should pick media, got %v", started[1])
+	}
+	m.phase = phasePickMode
+	key(m, "3")
+	if started[2] != sweep.ModeAll {
+		t.Errorf("3 should pick everything, got %v", started[2])
+	}
+}
+
+func TestYourCallStartsFoldedAndOpensWithArrows(t *testing.T) {
+	m := &model{selected: map[int]bool{}, expanded: map[int]bool{}, width: 120, height: 30}
+	m.Update(scannedMsg{items: []sweep.Item{
+		{Category: sweep.CatDev, Title: "old build", Size: 2 << 30, Recommended: true},
+		{Category: sweep.CatDevices, Title: "Pixel 8", Size: 17 << 30},
+		{Category: sweep.CatDevices, Title: "iOS 26.5 runtime", Size: 7 << 30},
+	}})
+	v := m.View()
+	if !strings.Contains(v, "old build") || strings.Contains(v, "Pixel 8") || !strings.Contains(v, "▸ Emulators & simulators") {
+		t.Fatalf("recommended should be open and your-call folded:\n%s", v)
+	}
+	if !strings.Contains(v, "└─") {
+		t.Error("items should hang under their category with tree lines")
+	}
+	for m.rows[m.cursor].cat != sweep.CatDevices {
+		key(m, "down")
+	}
+	key(m, "l")
+	if v := m.View(); !strings.Contains(v, "Pixel 8") || !strings.Contains(v, "▾ Emulators & simulators") {
+		t.Fatalf("→ should open the category:\n%s", v)
+	}
+	key(m, "down")
+	key(m, "h") // ← on an item folds its category and lands on it
+	if strings.Contains(m.View(), "Pixel 8") || m.rows[m.cursor].kind != rowCategory {
+		t.Error("← on an item should fold the category back")
 	}
 }

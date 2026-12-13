@@ -106,7 +106,9 @@ func main() {
 			runScan(home, minSize, *jsonOut, false, true, true)
 			return
 		}
-		if err := tui.Run(home, minSize, mode, *purge, *dryRun); err != nil {
+		// Ask for the mode unless the user already chose one.
+		askMode := cmd == "" && !flagSet(fs, "mode")
+		if err := tui.Run(home, minSize, mode, askMode, *purge, *dryRun); err != nil {
 			fail("%v", err)
 		}
 	case "scan":
@@ -531,4 +533,14 @@ func runDemo(args []string) {
 		return
 	}
 	fmt.Print(tui.DemoScreen(name, items, 132, 36))
+}
+
+func flagSet(fs *flag.FlagSet, name string) bool {
+	set := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			set = true
+		}
+	})
+	return set
 }

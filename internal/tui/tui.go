@@ -29,7 +29,18 @@ const (
 	phaseDone
 	phaseTrashConfirm
 	phaseEmptying
+	phasePickMode // choosing dev / media / all before scanning
 )
+
+// modeChoices are shown on the start screen, developer first (the default).
+var modeChoices = []struct {
+	mode       sweep.Mode
+	name, what string
+}{
+	{sweep.ModeDev, "Developer", "build folders, SDKs, simulators, emulators, AI models and chats, worktrees, caches, apps"},
+	{sweep.ModeMedia, "Media", "screen recordings, screenshots, Zoom, big videos, archives, Downloads, apps · fastest"},
+	{sweep.ModeAll, "Everything", "both of the above"},
+}
 
 type (
 	progressMsg struct {
@@ -57,15 +68,18 @@ const (
 	rowSection
 	rowCategory
 	rowNote
+	rowSpacer
 )
 
 type row struct {
-	kind  rowKind
-	text  string
-	item  int // index into items for rowItem
-	sec   int
-	cat   sweep.Category
-	color lipgloss.TerminalColor
+	kind    rowKind
+	text    string
+	item    int // index into items for rowItem
+	sec     int
+	cat     sweep.Category
+	color   lipgloss.TerminalColor
+	members []int // rowCategory: every item in the category, shown or folded
+	last    bool  // rowItem: last item of its category (draws └ instead of ├)
 }
 
 // selectable rows: items, and category headers outside the read-only section
@@ -77,11 +91,13 @@ func (r row) selectable() bool {
 const secReadOnly = 2
 
 type model struct {
-	home    string
-	minSize int64
-	mode    sweep.Mode
-	purge   bool
-	dryRun  bool
+	home      string
+	minSize   int64
+	mode      sweep.Mode
+	pick      int                   // highlighted choice on the mode screen
+	startScan func(mode sweep.Mode) // set by Run
+	purge     bool
+	dryRun    bool
 
 	phase    phase
 	spin     spinner.Model
@@ -98,6 +114,7 @@ type model struct {
 	offset    int
 	expanded  map[int]bool
 	showSmall bool
+	opened    map[string]bool // category open/folded, overriding the default
 	width     int
 	height    int
 
@@ -165,7 +182,9 @@ func verdictStyle(v string) lipgloss.Style {
 }
 
 // Run starts the interactive UI.
-func Run(home string, minSize int64, mode sweep.Mode, purge, dryRun bool) error {
+// Run starts the interactive UI. With askMode it first lets the user pick the
+// mode (developer is preselected); otherwise it scans mode right away.
+func Run(home string, minSize int64, mode sweep.Mode, askMode, purge, dryRun bool) error {
 	sp := spinner.New()
 	sp.Spinner = spinner.MiniDot
 	sp.Style = lipgloss.NewStyle().Foreground(accent)
@@ -174,15 +193,22 @@ func Run(home string, minSize int64, mode sweep.Mode, purge, dryRun bool) error 
 		selected: map[int]bool{}, expanded: map[int]bool{}, now: time.Now(), freeBefore: sweep.FreeBytes(home),
 	}
 	p := tea.NewProgram(m, tea.WithAltScreen())
-	go func() {
-		start := time.Now()
-		progress := func(f float64, s string) { p.Send(progressMsg{f, s}) }
-		env := sweep.NewEnvMode(home, minSize, mode, progress)
-		items := sweep.Scan(env, mode, progress)
-		p.Send(scannedMsg{items: items, projects: len(env.Projects), took: time.Since(start), blocked: env.Blocked})
-	}()
+	m.startScan = func(mode sweep.Mode) {
+		go func() {
+			start := time.Now()
+			progress := func(f float64, s string) { p.Send(progressMsg{f, s}) }
+			env := sweep.NewEnvMode(home, minSize, mode, progress)
+			items := sweep.Scan(env, mode, progress)
+			p.Send(scannedMsg{items: items, projects: len(env.Projects), took: time.Since(start), blocked: env.Blocked})
+		}()
+	}
+	if askMode {
+		m.phase = phasePickMode
+	} else {
+		m.startScan(mode)
+	}
 	final, err := p.Run()
-	if fm, ok := final.(*model); ok && fm.phase >= phaseDone {
+	if fm, ok := final.(*model); ok && fm.phase >= phaseDone && fm.phase != phasePickMode {
 		fmt.Print(fm.summary(false))
 	}
 	return err
@@ -249,6 +275,21 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	}
 	switch m.phase {
+	case phasePickMode:
+		switch s {
+		case "up", "k":
+			m.pick = (m.pick + len(modeChoices) - 1) % len(modeChoices)
+		case "down", "j", "tab":
+			m.pick = (m.pick + 1) % len(modeChoices)
+		case "1", "2", "3":
+			m.pick = int(s[0] - '1')
+			return m.beginScan()
+		case "enter", " ":
+			return m.beginScan()
+		case "q", "Q", "esc":
+			return m, tea.Quit
+		}
+		return m, nil
 	case phaseScanning, phaseRemoving, phaseEmptying:
 		return m, nil
 	case phaseDone:
@@ -330,24 +371,38 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		} else if i, ok := m.current(); ok && !m.items[i].ReadOnly {
 			m.selected[i] = !m.selected[i]
 		}
-	case "right", "l", "tab":
-		if i, ok := m.current(); ok {
-			m.expanded[i] = !m.expanded[i]
+	case "right", "l", "tab", "left", "h":
+		if m.cursor < 0 || m.cursor >= len(m.rows) {
+			break
+		}
+		open := s == "right" || s == "l"
+		rw := m.rows[m.cursor]
+		switch {
+		case rw.kind == rowCategory:
+			if m.opened == nil {
+				m.opened = map[string]bool{}
+			}
+			if s == "tab" {
+				open = !m.isOpen(rw.sec, rw.cat)
+			}
+			m.opened[catKey(rw.sec, rw.cat)] = open
+			m.buildRows()
+		case rw.kind == rowItem && (open || s == "tab"):
+			m.expanded[rw.item] = !m.expanded[rw.item]
+		case rw.kind == rowItem && m.expanded[rw.item]:
+			m.expanded[rw.item] = false
+		case rw.kind == rowItem: // ← on an item folds its category
+			if m.opened == nil {
+				m.opened = map[string]bool{}
+			}
+			m.opened[catKey(rw.sec, rw.cat)] = false
+			m.buildRows()
 		}
 	case "a", "A":
 		m.toggleGroup(m.sectionItems(m.cursor))
 	case "s", "S":
-		cur, ok := m.current()
 		m.showSmall = !m.showSmall
 		m.buildRows()
-		if ok {
-			for r, rw := range m.rows {
-				if rw.kind == rowItem && rw.item == cur {
-					m.cursor = r
-				}
-			}
-		}
-		m.clampScroll()
 	case "p", "P":
 		m.purge = !m.purge
 	case "enter":
@@ -356,6 +411,15 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	m.clampScroll()
+	return m, nil
+}
+
+func (m *model) beginScan() (tea.Model, tea.Cmd) {
+	m.mode = modeChoices[m.pick].mode
+	m.phase = phaseScanning
+	if m.startScan != nil {
+		m.startScan(m.mode)
+	}
 	return m, nil
 }
 
@@ -385,7 +449,26 @@ func (m *model) removeNext() tea.Cmd {
 	return func() tea.Msg { return removedMsg(sweep.Remove(home, it, purge, dry)) }
 }
 
+// secYourCall categories start folded so the list stays short.
+const secYourCall = 1
+
+func catKey(sec int, c sweep.Category) string { return fmt.Sprint(sec, "/", c) }
+
+func (m *model) isOpen(sec int, c sweep.Category) bool {
+	if v, ok := m.opened[catKey(sec, c)]; ok {
+		return v
+	}
+	return sec != secYourCall
+}
+
+// buildRows lays out sections, categories and items, keeping the cursor on
+// the same row when possible.
 func (m *model) buildRows() {
+	var keep *row
+	if m.cursor >= 0 && m.cursor < len(m.rows) {
+		r := m.rows[m.cursor]
+		keep = &r
+	}
 	m.rows = nil
 	type sec struct {
 		name, desc string
@@ -396,7 +479,7 @@ func (m *model) buildRows() {
 	secs := []sec{
 		{"RECOMMENDED", "safe to remove: comes back on its own or unused for a while", green, false,
 			func(it sweep.Item) bool { return (it.Recommended || it.InUse) && !it.ReadOnly }},
-		{"YOUR CALL", "check before removing", amber, true,
+		{"YOUR CALL", "check before removing · → opens a category", amber, true,
 			func(it sweep.Item) bool { return !it.Recommended && !it.InUse && !it.ReadOnly }},
 		{"NEEDS YOU FIRST", "buybytes won't touch these: do what VERDICT says, then scan again", gray, true,
 			func(it sweep.Item) bool { return it.ReadOnly }},
@@ -422,29 +505,54 @@ func (m *model) buildRows() {
 		if len(idx) == 0 && hidden == 0 {
 			continue
 		}
+		if len(m.rows) > 0 {
+			m.rows = append(m.rows, row{kind: rowSpacer, sec: si})
+		}
 		m.rows = append(m.rows, row{kind: rowSection, sec: si, color: s.color,
 			text: fmt.Sprintf("%s · %s  %s", s.name, s.desc, sweep.HumanSize(total))})
-		cat := sweep.Category("")
-		for _, i := range idx {
-			if c := m.items[i].Category; c != cat {
-				cat = c
-				t := string(c)
-				if h := sweep.CategoryHint[c]; h != "" {
-					t += " (" + h + ")"
-				}
-				m.rows = append(m.rows, row{kind: rowCategory, sec: si, cat: c, text: t})
+		for start := 0; start < len(idx); {
+			c := m.items[idx[start]].Category
+			end := start
+			for end < len(idx) && m.items[idx[end]].Category == c {
+				end++
 			}
-			m.rows = append(m.rows, row{kind: rowItem, sec: si, item: i})
+			members := append([]int(nil), idx[start:end]...)
+			m.rows = append(m.rows, row{kind: rowCategory, sec: si, cat: c, text: string(c), members: members})
+			if m.isOpen(si, c) {
+				for k, i := range members {
+					m.rows = append(m.rows, row{kind: rowItem, sec: si, cat: c, item: i, last: k == len(members)-1})
+				}
+			}
+			start = end
 		}
 		if hidden > 0 {
 			m.rows = append(m.rows, row{kind: rowNote, sec: si,
 				text: fmt.Sprintf("+ %d smaller items under 300 MB (%s) · press S to show them", hidden, sweep.HumanSize(hiddenBytes))})
 		}
 	}
-	m.cursor = 0
-	m.offset = 0
-	m.move(1)
-	m.move(-1)
+	m.cursor = -1
+	if keep != nil {
+		for r, rw := range m.rows {
+			if rw.kind == keep.kind && rw.sec == keep.sec && rw.cat == keep.cat && (rw.kind != rowItem || rw.item == keep.item) {
+				m.cursor = r
+				break
+			}
+		}
+		if m.cursor < 0 && keep.kind == rowItem { // its category was folded: land on the category
+			for r, rw := range m.rows {
+				if rw.kind == rowCategory && rw.sec == keep.sec && rw.cat == keep.cat {
+					m.cursor = r
+					break
+				}
+			}
+		}
+	}
+	if m.cursor < 0 {
+		m.cursor, m.offset = 0, 0
+		m.move(1)
+		m.move(-1)
+	}
+	m.clampScroll()
 }
 
 func (m *model) current() (int, bool) {
@@ -470,10 +578,9 @@ func (m *model) toggleGroup(idx []int) {
 // categoryItems lists the selectable items under the category row r.
 func (m *model) categoryItems(r int) []int {
 	var out []int
-	for i := r + 1; i < len(m.rows) && m.rows[i].kind == rowItem; i++ {
-		it := m.items[m.rows[i].item]
-		if !it.ReadOnly && !it.InUse {
-			out = append(out, m.rows[i].item)
+	for _, i := range m.rows[r].members {
+		if it := m.items[i]; !it.ReadOnly && !it.InUse {
+			out = append(out, i)
 		}
 	}
 	return out
@@ -583,6 +690,8 @@ func (m *model) clampScroll() {
 
 func (m *model) View() string {
 	switch m.phase {
+	case phasePickMode:
+		return m.viewPickMode()
 	case phaseScanning:
 		return m.viewScanning()
 	case phaseConfirm:
@@ -682,7 +791,7 @@ func (m *model) viewList() string {
 		lipgloss.NewStyle().Foreground(accent).Bold(true).Render(sweep.HumanSize(m.selectedBytes())), m.selectedCount(), mode)
 	keys := keyBar([][2]string{
 		{"SPACE", "select (category = all)"}, {"ENTER", "review & remove"}, {"A", "whole section"},
-		{"S", "smaller"}, {"→", "paths"}, {"Q", "quit"},
+		{"S", "smaller"}, {"→ ←", "open / close"}, {"Q", "quit"},
 	})
 	subText := fmt.Sprintf(" %s mode · scanned %d projects in %s", m.modeName(), m.projects, m.took.Round(time.Second))
 	if m.mode == sweep.ModeMedia {
@@ -696,7 +805,7 @@ func (m *model) viewList() string {
 		subText += " · skipped " + strings.Join(names, ", ") + " (macOS privacy: allow access or grant Full Disk Access)"
 	}
 	nameW, verdW, lastW := columns(w)
-	colHead := "      " + "     " + colHdr.Render("SIZE") + "  " + colHdr.Render("NAME") + strings.Repeat(" ", nameW-4) + "  "
+	colHead := strings.Repeat(" ", itemIndent+4) + "     " + colHdr.Render("SIZE") + "  " + colHdr.Render("NAME") + strings.Repeat(" ", nameW-4) + "  "
 	if verdW > 0 {
 		colHead += colHdr.Render("VERDICT") + strings.Repeat(" ", verdW-7) + "  "
 	}
@@ -732,6 +841,12 @@ func pad(s string, n int) string {
 	return s + strings.Repeat(" ", max(0, n-ansi.StringWidth(s)))
 }
 
+// itemIndent is the width before an item's checkbox: gutter, indent and tree line.
+const (
+	itemIndent = 7
+	pathIndent = "              "
+)
+
 func (m *model) renderRow(r, w int) []string {
 	rw := m.rows[r]
 	switch rw.kind {
@@ -740,7 +855,13 @@ func (m *model) renderRow(r, w int) []string {
 	case rowCategory:
 		return []string{m.renderCategory(r, w)}
 	case rowNote:
-		return []string{dim.Italic(true).Render("     " + ansi.Truncate(rw.text, w-6, "…"))}
+		return []string{dim.Italic(true).Render("      " + ansi.Truncate(rw.text, w-7, "…"))}
+	case rowSpacer:
+		return []string{""}
+	}
+	tree := "├─"
+	if rw.last {
+		tree = "└─"
 	}
 	it := m.items[rw.item]
 	nameW, verdW, lastW := columns(w)
@@ -757,7 +878,7 @@ func (m *model) renderRow(r, w int) []string {
 	}
 	size := fmt.Sprintf("%9s", sweep.HumanSize(it.Size))
 	name := pad(sweep.Fit(it.Title, nameW), nameW)
-	fixed := 2 + 3 + 1 + 9 + 2 + nameW + 2
+	fixed := itemIndent + 3 + 1 + 9 + 2 + nameW + 2
 	if verdW > 0 {
 		fixed += verdW + 2
 	}
@@ -772,7 +893,7 @@ func (m *model) renderRow(r, w int) []string {
 	var line string
 	if r == m.cursor {
 		// One style over plain text, so the highlight covers the whole row.
-		plain := "▶ " + box + " " + size + "  " + name + "  "
+		plain := "▶   " + tree + " " + box + " " + size + "  " + name + "  "
 		if verdW > 0 {
 			plain += pad(it.Verdict, verdW) + "  "
 		}
@@ -788,7 +909,7 @@ func (m *model) renderRow(r, w int) []string {
 		} else if it.ReadOnly {
 			boxS = dim.Render(box)
 		}
-		line = "  " + boxS + " " + sizeStyle(it.Size).Render(size) + "  " + name + "  "
+		line = "    " + dim.Render(tree) + " " + boxS + " " + sizeStyle(it.Size).Render(size) + "  " + name + "  "
 		if verdW > 0 {
 			line += verdictStyle(it.Verdict).Render(pad(it.Verdict, verdW)) + "  "
 		}
@@ -803,16 +924,16 @@ func (m *model) renderRow(r, w int) []string {
 	}
 	out := []string{line}
 	if m.expanded[rw.item] {
-		out = append(out, dim.Render("        "+ansi.Truncate(it.Detail, w-9, "…")))
+		out = append(out, dim.Render(pathIndent+ansi.Truncate(it.Detail, w-15, "…")))
 		for i, p := range it.Paths {
 			if i == 5 && len(it.Paths) > 6 {
-				out = append(out, dim.Render(fmt.Sprintf("        … and %d more", len(it.Paths)-5)))
+				out = append(out, dim.Render(fmt.Sprintf(pathIndent+"… and %d more", len(it.Paths)-5)))
 				break
 			}
-			out = append(out, dim.Render("        "+ansi.Truncate(p, w-9, "…")))
+			out = append(out, dim.Render(pathIndent+ansi.Truncate(p, w-15, "…")))
 		}
 		if len(it.Paths) == 0 && len(it.Command) > 0 {
-			out = append(out, dim.Render("        runs: "+strings.Join(it.Command, " ")))
+			out = append(out, dim.Render(pathIndent+"runs: "+strings.Join(it.Command, " ")))
 		}
 	}
 	return out
@@ -822,8 +943,8 @@ func (m *model) renderCategory(r, w int) string {
 	rw := m.rows[r]
 	idx := m.categoryItems(r)
 	var total int64
-	for i := r + 1; i < len(m.rows) && m.rows[i].kind == rowItem; i++ {
-		if it := m.items[m.rows[i].item]; !it.InUse { // in-use items stay, so they don't count
+	for _, i := range rw.members {
+		if it := m.items[i]; !it.InUse { // in-use items stay, so they don't count
 			total += it.Size
 		}
 	}
@@ -844,16 +965,33 @@ func (m *model) renderCategory(r, w int) string {
 			box = "[ ]"
 		}
 	}
+	caret := "▾"
+	if !m.isOpen(rw.sec, rw.cat) {
+		caret = "▸"
+	}
+	count := fmt.Sprintf("%d items", len(rw.members))
+	if len(rw.members) == 1 {
+		count = "1 item"
+	}
+	hint := sweep.CategoryHint[rw.cat]
 	size := fmt.Sprintf("%9s", sweep.HumanSize(total))
-	text := ansi.Truncate(rw.text, max(w-len(size)-10, 10), "…")
 	if r == m.cursor {
-		return cursorS.Render(pad("▶ "+box+" "+size+"  "+text, w))
+		plain := "▶ " + box + " " + caret + " " + rw.text + "  " + strings.TrimSpace(size) + " · " + count
+		if hint != "" {
+			plain += " · " + hint
+		}
+		return cursorS.Render(pad(ansi.Truncate(plain, w, "…"), w))
 	}
 	boxS := box
 	if box == "[x]" || box == "[-]" {
 		boxS = lipgloss.NewStyle().Foreground(accent).Bold(true).Render(box)
 	}
-	return "  " + boxS + " " + bold.Render(size) + "  " + bold.Render(text)
+	line := "  " + boxS + " " + dim.Render(caret) + " " + bold.Render(rw.text) + "  " +
+		sizeStyle(total).Render(strings.TrimSpace(size)) + dim.Render(" · "+count)
+	if hint != "" {
+		line += dim.Render(" · " + hint)
+	}
+	return ansi.Truncate(line, w, "…")
 }
 
 func (m *model) viewConfirm() string {
@@ -995,4 +1133,27 @@ func (m *model) modeName() string {
 		return "all"
 	}
 	return "developer"
+}
+
+func (m *model) viewPickMode() string {
+	w := m.width
+	if w <= 0 {
+		w = 100
+	}
+	var b strings.Builder
+	b.WriteString("\n  " + banner.Render("buybytes") + "  " + dim.Render("buy back your bytes!") + "\n\n")
+	b.WriteString("  " + bold.Render("What should I look at?") + "\n\n")
+	for i, c := range modeChoices {
+		radio, line := "( )", fmt.Sprintf("%d  %-11s %s", i+1, c.name, c.what)
+		if i == m.pick {
+			radio = "(•)"
+			b.WriteString(cursorS.Render(pad("  ▶ "+radio+" "+line, w-2)) + "\n")
+			continue
+		}
+		b.WriteString("    " + dim.Render(radio) + " " + bold.Render(fmt.Sprintf("%d  %-11s", i+1, c.name)) + " " +
+			dim.Render(ansi.Truncate(c.what, max(w-24, 10), "…")) + "\n")
+	}
+	b.WriteString("\n  " + keyBar([][2]string{{"↑↓", "choose"}, {"ENTER", "start scanning"}, {"1-3", "pick and start"}, {"Q", "quit"}}) + "\n")
+	b.WriteString("\n  " + dim.Render("Skip this next time: buybytes --mode dev · buybytes media · buybytes --mode all") + "\n")
+	return b.String()
 }

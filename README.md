@@ -78,7 +78,7 @@ In the checklist:
 | `space` on a category | Select or unselect everything in it (shows `[-]` when partly selected) |
 | `a` | Toggle the whole section |
 | `s` | Show or hide items under 300 MB |
-| `→` | Show the paths |
+| `→` / `←` | Open or fold a category (YOUR CALL starts folded); on an item, show its paths |
 | `p` | Switch between Trash and permanent delete |
 | `e` | After cleaning: permanently empty what buybytes just put in the Trash |
 | `c` / `x` | After cleaning: copy a share post, or open it on X |
