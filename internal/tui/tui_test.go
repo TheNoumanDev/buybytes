@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -242,5 +243,81 @@ func TestYourCallStartsFoldedAndOpensWithArrows(t *testing.T) {
 	key(m, "h") // ← on an item folds its category and lands on it
 	if strings.Contains(m.View(), "Pixel 8") || m.rows[m.cursor].kind != rowCategory {
 		t.Error("← on an item should fold the category back")
+	}
+}
+
+func TestOpeningAGroupScrollsItIntoView(t *testing.T) {
+	build := func(n int) *model {
+		m := &model{selected: map[int]bool{}, expanded: map[int]bool{}, width: 120, height: topLines + 10}
+		items := []sweep.Item{}
+		for i := 0; i < 5; i++ {
+			items = append(items, sweep.Item{Category: sweep.CatDev, Title: fmt.Sprintf("build %d", i), Size: 1 << 30, Recommended: true})
+		}
+		for i := 0; i < n; i++ {
+			items = append(items, sweep.Item{Category: sweep.CatDevices, Title: fmt.Sprintf("device %02d", i), Size: 1 << 30})
+		}
+		m.Update(scannedMsg{items: items})
+		for m.rows[m.cursor].cat != sweep.CatDevices {
+			key(m, "down")
+		}
+		return m
+	}
+	m := build(6)
+	if strings.Contains(m.View(), "device 05") {
+		t.Fatal("the group should start folded")
+	}
+	key(m, "l")
+	v := m.View()
+	for _, want := range []string{"▾ Emulators & simulators", "device 00", "device 05"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("opening should scroll %q into view:\n%s", want, v)
+		}
+	}
+	// Taller than the screen: title on the first list line, items below it.
+	m = build(30)
+	key(m, "l")
+	if m.offset != m.cursor || m.rows[m.cursor].kind != rowCategory {
+		t.Errorf("a tall group should start at the top: offset=%d cursor=%d", m.offset, m.cursor)
+	}
+	// Already fits: don't move the list.
+	m = build(2)
+	m.height = bigTopLines + 30
+	m.offset = 0
+	key(m, "l")
+	if m.offset != 0 {
+		t.Errorf("list jumped to %d although everything fits", m.offset)
+	}
+}
+
+func TestSelectionIsProminent(t *testing.T) {
+	m := testModel() // 62 GB recommended
+	v := m.View()
+	big := bigText("62.0 GB")
+	for _, l := range big {
+		if !strings.Contains(v, strings.TrimRight(l, " ")) {
+			t.Fatalf("selected total should be drawn big:\n%s", v)
+		}
+	}
+	if !strings.Contains(v, "SELECTED · 2 items") || !strings.Contains(v, " ✓ ") || strings.Contains(v, "⚠") {
+		t.Errorf("want the count, solid ticks and no warning:\n%s", v)
+	}
+	if n := strings.Count(v, "\n") + 1; n > m.height {
+		t.Errorf("view is %d lines on a %d-line screen", n, m.height)
+	}
+	// Ticking something still in use warns, in the list and on the review screen.
+	m.items[2].Verdict = sweep.VerdictKeep
+	m.selected[2] = true
+	if v := m.View(); !strings.Contains(v, "⚠ 1 ticked item says keep") {
+		t.Errorf("list should warn:\n%s", v)
+	}
+	key(m, "enter")
+	c := m.View()
+	if !strings.Contains(c, "says keep") || strings.Index(c, "Pixel 8") > strings.Index(c, "Xcode DerivedData") {
+		t.Errorf("review should put the keep item first:\n%s", c)
+	}
+	m.phase = phaseList
+	m.height = 16 // small window: one-line header
+	if v := m.View(); strings.Contains(v, "SELECTED ·") || !strings.Contains(v, "62.0 GB") && !strings.Contains(v, "76.0 GB") {
+		t.Errorf("small window should use the compact header:\n%s", v)
 	}
 }

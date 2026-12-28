@@ -1,6 +1,6 @@
 {
   "name": "buybytes",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Buy back your bytes! Free the disk space developers forget about: build folders, old simulators, emulators, AI models, agent worktrees, AI chat leftovers.",
   "keywords": [
     "disk",

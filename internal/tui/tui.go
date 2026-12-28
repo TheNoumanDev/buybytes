@@ -134,22 +134,24 @@ type model struct {
 }
 
 var (
-	accent  = lipgloss.AdaptiveColor{Light: "#6D28D9", Dark: "#A78BFA"}
-	green   = lipgloss.AdaptiveColor{Light: "#047857", Dark: "#34D399"}
-	amber   = lipgloss.AdaptiveColor{Light: "#B45309", Dark: "#FBBF24"}
-	red     = lipgloss.AdaptiveColor{Light: "#B91C1C", Dark: "#F87171"}
-	gray    = lipgloss.AdaptiveColor{Light: "#6B7280", Dark: "#8B8B9A"}
-	dim     = lipgloss.NewStyle().Foreground(gray)
-	bold    = lipgloss.NewStyle().Bold(true)
-	title   = lipgloss.NewStyle().Bold(true).Foreground(accent)
-	capKey  = lipgloss.NewStyle().Bold(true).Padding(0, 1).Foreground(lipgloss.AdaptiveColor{Light: "#FFFFFF", Dark: "#111827"}).Background(accent)
-	cursorS = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFFFFF")).Background(lipgloss.Color("#6D28D9"))
-	orange  = lipgloss.AdaptiveColor{Light: "#C2410C", Dark: "#FB923C"}
-	yellow  = lipgloss.AdaptiveColor{Light: "#A16207", Dark: "#FACC15"}
-	cyan    = lipgloss.AdaptiveColor{Light: "#0E7490", Dark: "#67E8F9"}
-	lime    = lipgloss.AdaptiveColor{Light: "#15803D", Dark: "#86EFAC"}
-	colHdr  = lipgloss.NewStyle().Bold(true).Underline(true).Foreground(accent)
-	banner  = lipgloss.NewStyle().Bold(true).Padding(0, 1).Foreground(lipgloss.Color("#FFFFFF")).Background(lipgloss.Color("#6D28D9"))
+	accent   = lipgloss.AdaptiveColor{Light: "#6D28D9", Dark: "#A78BFA"}
+	green    = lipgloss.AdaptiveColor{Light: "#047857", Dark: "#34D399"}
+	amber    = lipgloss.AdaptiveColor{Light: "#B45309", Dark: "#FBBF24"}
+	red      = lipgloss.AdaptiveColor{Light: "#B91C1C", Dark: "#F87171"}
+	gray     = lipgloss.AdaptiveColor{Light: "#6B7280", Dark: "#8B8B9A"}
+	dim      = lipgloss.NewStyle().Foreground(gray)
+	bold     = lipgloss.NewStyle().Bold(true)
+	title    = lipgloss.NewStyle().Bold(true).Foreground(accent)
+	capKey   = lipgloss.NewStyle().Bold(true).Padding(0, 1).Foreground(lipgloss.AdaptiveColor{Light: "#FFFFFF", Dark: "#111827"}).Background(accent)
+	cursorS  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFFFFF")).Background(lipgloss.Color("#6D28D9"))
+	orange   = lipgloss.AdaptiveColor{Light: "#C2410C", Dark: "#FB923C"}
+	yellow   = lipgloss.AdaptiveColor{Light: "#A16207", Dark: "#FACC15"}
+	cyan     = lipgloss.AdaptiveColor{Light: "#0E7490", Dark: "#67E8F9"}
+	lime     = lipgloss.AdaptiveColor{Light: "#15803D", Dark: "#86EFAC"}
+	tickS    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.AdaptiveColor{Light: "#FFFFFF", Dark: "#111827"}).Background(accent)
+	tickedBg = lipgloss.AdaptiveColor{Light: "#EDE9FE", Dark: "#352B5C"}
+	colHdr   = lipgloss.NewStyle().Bold(true).Underline(true).Foreground(accent)
+	banner   = lipgloss.NewStyle().Bold(true).Padding(0, 1).Foreground(lipgloss.Color("#FFFFFF")).Background(lipgloss.Color("#6D28D9"))
 )
 
 // sizeStyle colours sizes like heat: red for the biggest, then orange, yellow.
@@ -409,6 +411,9 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			m.opened[catKey(rw.sec, rw.cat)] = open
 			m.buildRows()
+			if open {
+				m.revealGroup()
+			}
 		case rw.kind == rowItem && (open || s == "tab"):
 			m.expanded[rw.item] = !m.expanded[rw.item]
 		case rw.kind == rowItem && m.expanded[rw.item]:
@@ -674,10 +679,76 @@ func (m *model) selectedBytes() int64 {
 	return t
 }
 
-const topLines = 6 // framed title + keys (4), scan info, column header
+const (
+	topLines    = 6 // framed title + keys (4), scan info, column header
+	bigTopLines = 8 // the same with the big selected total
+)
+
+// showBig: the big total needs room; small windows keep the one-line header.
+func (m *model) showBig() bool { return m.height >= 24 && m.width >= 90 }
+
+func (m *model) topHeight() int {
+	if m.showBig() {
+		return bigTopLines
+	}
+	return topLines
+}
+
+// keepSelected counts ticked items whose verdict says to keep them.
+func (m *model) keepSelected() int {
+	n := 0
+	for i, on := range m.selected {
+		if on && !m.items[i].ReadOnly && m.items[i].Verdict == sweep.VerdictKeep {
+			n++
+		}
+	}
+	return n
+}
+
+func (m *model) keepWarning() string {
+	switch n := m.keepSelected(); n {
+	case 0:
+		return ""
+	case 1:
+		return "⚠ 1 ticked item says keep: you used it recently"
+	default:
+		return fmt.Sprintf("⚠ %d ticked items say keep: you still use them", n)
+	}
+}
+
+// bigHeader is the framed header with the selected total in big digits.
+func (m *model) bigHeader(mode string) string {
+	bytes, n := m.selectedBytes(), m.selectedCount()
+	digits := lipgloss.NewStyle().Foreground(accent).Bold(true)
+	if n == 0 {
+		digits = dim
+	}
+	big := bigText(sweep.HumanSize(bytes))
+	items := fmt.Sprintf("SELECTED · %d items", n)
+	if n == 1 {
+		items = "SELECTED · 1 item"
+	}
+	after := " once the Trash is emptied"
+	if m.purge {
+		after = " after deleting"
+	}
+	space := "free now " + bold.Render(sweep.HumanSize(m.freeBefore))
+	if n > 0 {
+		space += " → " + lipgloss.NewStyle().Foreground(green).Bold(true).Render(sweep.HumanSize(m.freeBefore+bytes)) + dim.Render(after)
+	}
+	third := dim.Render("tick items with SPACE, then press ENTER")
+	if w := m.keepWarning(); w != "" {
+		third = lipgloss.NewStyle().Foreground(amber).Bold(true).Render(w)
+	} else if n > 0 {
+		third = dim.Render("press ENTER to review them")
+	}
+	return digits.Render(big[0]) + "  " + digits.Render(items) + "   " + mode + "\n" +
+		digits.Render(big[1]) + "  " + space + "\n" +
+		digits.Render(big[2]) + "  " + third
+}
 
 func (m *model) listHeight() int {
-	return max(m.height-topLines, 3)
+	return max(m.height-m.topHeight(), 3)
 }
 
 // rowLines is how many screen lines a row takes (expanded items show paths).
@@ -706,6 +777,23 @@ func (m *model) clampScroll() {
 		if lines <= m.listHeight() || m.offset >= m.cursor {
 			break
 		}
+		m.offset++
+	}
+}
+
+// revealGroup scrolls just enough to show every item of the category under the
+// cursor. A group taller than the screen gets its title at the top.
+func (m *model) revealGroup() {
+	end := m.cursor
+	for end+1 < len(m.rows) && m.rows[end+1].kind == rowItem {
+		end++
+	}
+	lines := 0
+	for r := m.offset; r <= end; r++ {
+		lines += m.rowLines(r)
+	}
+	for lines > m.listHeight() && m.offset < m.cursor {
+		lines -= m.rowLines(m.offset)
 		m.offset++
 	}
 }
@@ -826,6 +914,9 @@ func (m *model) viewList() string {
 		}
 		subText += " · skipped " + strings.Join(names, ", ") + " (macOS privacy: allow access or grant Full Disk Access)"
 	}
+	if m.showBig() { // the compact header already carries the name
+		subText = " buybytes ·" + subText
+	}
 	nameW, verdW, lastW := columns(w)
 	colHead := strings.Repeat(" ", itemIndent+4) + "     " + colHdr.Render("SIZE") + "  " + colHdr.Render("NAME") + strings.Repeat(" ", nameW-4) + "  "
 	if verdW > 0 {
@@ -836,8 +927,17 @@ func (m *model) viewList() string {
 	}
 	colHead += colHdr.Render("ABOUT")
 	inner := max(w-4, 10)
+	if m.showBig() {
+		var ls []string
+		for _, l := range strings.Split(m.bigHeader(mode), "\n") {
+			ls = append(ls, ansi.Truncate(l, inner, "…"))
+		}
+		head = strings.Join(ls, "\n")
+	} else {
+		head = ansi.Truncate(head, inner, "…")
+	}
 	top := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(accent).Padding(0, 1).Width(max(w-2, 12)).
-		Render(ansi.Truncate(head, inner, "…") + "\n" + ansi.Truncate(keys, inner, "…"))
+		Render(head + "\n" + ansi.Truncate(keys, inner, "…"))
 
 	var lines []string
 	used := 0
@@ -892,7 +992,7 @@ func (m *model) renderRow(r, w int) []string {
 	case it.ReadOnly:
 		box = " · "
 	case m.selected[rw.item]:
-		box = "[x]"
+		box = "[✓]"
 	}
 	last := sweep.Ago(it.LastUsed, m.now)
 	if last == "" {
@@ -925,23 +1025,37 @@ func (m *model) renderRow(r, w int) []string {
 		plain += detail
 		line = cursorS.Render(pad(plain, w))
 	} else {
-		boxS := box
-		if m.selected[rw.item] && !it.ReadOnly {
-			boxS = lipgloss.NewStyle().Foreground(accent).Bold(true).Render(box)
+		// Ticked rows get their own background, so what will go stands out.
+		ticked := m.selected[rw.item] && !it.ReadOnly
+		on := func(st lipgloss.Style, t string) string {
+			if ticked {
+				st = st.Background(tickedBg)
+			}
+			return st.Render(t)
+		}
+		plain := lipgloss.NewStyle()
+		nameS, detailS := plain, dim
+		boxS := on(plain, box)
+		if ticked {
+			boxS = tickS.Render(" ✓ ")
+			nameS = bold
 		} else if it.ReadOnly {
 			boxS = dim.Render(box)
 		}
-		line = "    " + dim.Render(tree) + " " + boxS + " " + sizeStyle(it.Size).Render(size) + "  " + name + "  "
+		if it.InUse {
+			detailS = plain.Foreground(green)
+		}
+		line = on(plain, "    ") + on(dim, tree) + on(plain, " ") + boxS + on(plain, " ") +
+			on(sizeStyle(it.Size), size) + on(plain, "  ") + on(nameS, name) + on(plain, "  ")
 		if verdW > 0 {
-			line += verdictStyle(it.Verdict).Render(pad(it.Verdict, verdW)) + "  "
+			line += on(verdictStyle(it.Verdict), pad(it.Verdict, verdW)) + on(plain, "  ")
 		}
 		if lastW > 0 {
-			line += lastUsedStyle(it.LastUsed, m.now).Render(pad(last, lastW)) + "  "
+			line += on(lastUsedStyle(it.LastUsed, m.now), pad(last, lastW)) + on(plain, "  ")
 		}
-		if it.InUse {
-			line += lipgloss.NewStyle().Foreground(green).Render(detail)
-		} else {
-			line += dim.Render(detail)
+		line += on(detailS, detail)
+		if ticked {
+			line += on(plain, strings.Repeat(" ", max(0, w-ansi.StringWidth(line))))
 		}
 	}
 	out := []string{line}
@@ -980,7 +1094,7 @@ func (m *model) renderCategory(r, w int) string {
 		}
 		switch {
 		case n == len(idx):
-			box = "[x]"
+			box = "[✓]"
 		case n > 0:
 			box = "[-]"
 		default:
@@ -1005,7 +1119,9 @@ func (m *model) renderCategory(r, w int) string {
 		return cursorS.Render(pad(ansi.Truncate(plain, w, "…"), w))
 	}
 	boxS := box
-	if box == "[x]" || box == "[-]" {
+	if box == "[✓]" {
+		boxS = tickS.Render(" ✓ ")
+	} else if box == "[-]" {
 		boxS = lipgloss.NewStyle().Foreground(accent).Bold(true).Render(box)
 	}
 	line := "  " + boxS + " " + dim.Render(caret) + " " + bold.Render(rw.text) + "  " +
@@ -1023,24 +1139,41 @@ func (m *model) viewConfirm() string {
 		verb = lipgloss.NewStyle().Foreground(red).Bold(true).Render("PERMANENTLY DELETE")
 	}
 	b.WriteString("\n  " + title.Render("Ready to clean") + "\n\n")
-	n := 0
-	for i := range m.items {
-		if !m.selected[i] || m.items[i].ReadOnly {
-			continue
+	// Items that say keep come first, so they can't hide in "… and N more".
+	var picked, rest []int
+	for i, it := range m.items {
+		switch {
+		case !m.selected[i] || it.ReadOnly:
+		case it.Verdict == sweep.VerdictKeep:
+			picked = append(picked, i)
+		default:
+			rest = append(rest, i)
 		}
-		n++
-		if n <= 15 {
-			it := m.items[i]
-			b.WriteString(fmt.Sprintf("    %9s  %s\n", sweep.HumanSize(it.Size), it.Title))
-			if it.Category == sweep.CatDev { // the title is the project; say what really goes
-				b.WriteString(dim.Render("               "+ansi.Truncate(it.Detail, max(m.width-16, 30), "…")) + "\n")
+	}
+	picked = append(picked, rest...)
+	n := len(picked)
+	for _, i := range picked[:min(n, 15)] {
+		it := m.items[i]
+		b.WriteString(fmt.Sprintf("    %9s  %s", sweep.HumanSize(it.Size), it.Title))
+		if it.Verdict == sweep.VerdictKeep {
+			used := "says keep"
+			if ago := sweep.Ago(it.LastUsed, m.now); ago != "" {
+				used += " · used " + ago
 			}
+			b.WriteString("  " + lipgloss.NewStyle().Foreground(amber).Bold(true).Render("⚠ "+used))
+		}
+		b.WriteString("\n")
+		if it.Category == sweep.CatDev { // the title is the project; say what really goes
+			b.WriteString(dim.Render("               "+ansi.Truncate(it.Detail, max(m.width-16, 30), "…")) + "\n")
 		}
 	}
 	if n > 15 {
 		b.WriteString(dim.Render(fmt.Sprintf("    … and %d more\n", n-15)))
 	}
 	b.WriteString(fmt.Sprintf("\n  %s %d items, %s?\n\n", verb, n, bold.Render(sweep.HumanSize(m.selectedBytes()))))
+	if w := m.keepWarning(); w != "" {
+		b.WriteString("  " + lipgloss.NewStyle().Foreground(amber).Bold(true).Render(w) + "\n\n")
+	}
 	b.WriteString(keyBar([][2]string{{"Y", "yes, go ahead"}, {"N", "no, back to the list"}}) + "\n")
 	if m.dryRun {
 		b.WriteString(dim.Render("\n  dry run: nothing will actually be touched\n"))

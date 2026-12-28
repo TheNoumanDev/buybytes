@@ -23,7 +23,7 @@ import (
 	"github.com/muesli/termenv"
 )
 
-var version = "0.3.2"
+var version = "0.3.3"
 
 const usage = `buybytes: buy back your bytes
 
