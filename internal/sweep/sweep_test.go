@@ -71,6 +71,8 @@ func TestProjectArtifactsAndRemove(t *testing.T) {
 	mkfile(t, filepath.Join(stale, ".dart_tool/cache"), 4096, 40*day)
 	mkfile(t, filepath.Join(stale, "lib/main.dart"), 10, 40*day)
 	age(t, filepath.Join(stale, "lib"), 40*day)
+	age(t, filepath.Join(stale, "build"), 40*day)
+	age(t, filepath.Join(stale, ".dart_tool"), 40*day)
 	age(t, stale, 40*day)
 	mkfile(t, filepath.Join(active, "package.json"), 10, 0)
 	mkfile(t, filepath.Join(active, "node_modules/x/index.js"), 4096, 0)
@@ -339,6 +341,12 @@ func TestSharePostFitsATweetAndLeaksNoPaths(t *testing.T) {
 		if strings.Contains(p, "secret-client") || strings.Contains(p, "/Users") {
 			t.Errorf("post leaks a path:\n%s", p)
 		}
+		if !strings.Contains(p, "npx buybytes") || !strings.Contains(p, PackageURL) {
+			t.Errorf("post must say how to try it:\n%s", p)
+		}
+		if u := LinkedInURL(p); strings.Contains(u, "+") || !strings.Contains(u, "npx%20buybytes%0A") {
+			t.Errorf("bad LinkedIn link: %s", u)
+		}
 		if !strings.Contains(p, "freed 11.0 GB") || strings.Contains(p, "Biggest") {
 			t.Errorf("post misses the totals:\n%s", p)
 		}
@@ -445,5 +453,50 @@ func TestLeftoversFromDeletedApps(t *testing.T) {
 	}
 	if !found {
 		t.Error("leftovers of a deleted app were not found")
+	}
+}
+
+func TestBuildFolderRule(t *testing.T) {
+	for days, want := range map[int]string{0: VerdictKeep, 14: VerdictKeep, 15: VerdictCheck, 25: VerdictCheck, 26: VerdictRemove} {
+		if got := buildVerdict(days); got != want {
+			t.Errorf("%d days: %q, want %q", days, got, want)
+		}
+	}
+}
+
+func TestDeepEditsAndWorktreeGitCountAsActivity(t *testing.T) {
+	home := t.TempDir()
+	old := func(app string) string {
+		p := filepath.Join(home, "Development", app)
+		mkfile(t, filepath.Join(p, "pubspec.yaml"), 10, 60*day)
+		mkfile(t, filepath.Join(p, "build/x"), 10, 60*day)
+		mkfile(t, filepath.Join(p, "lib/screens/home.dart"), 10, 60*day)
+		return p
+	}
+	settle := func(p string) {
+		for _, d := range []string{"build", "lib/screens", "lib", "."} {
+			age(t, filepath.Join(p, d), 60*day)
+		}
+	}
+	idle, edited, wt := old("idle"), old("edited"), old("wt")
+	mkfile(t, filepath.Join(edited, "lib/screens/home.dart"), 10, 2*day)
+	git := filepath.Join(home, "gitdata/worktrees/wt")
+	mkfile(t, filepath.Join(git, "logs/HEAD"), 10, 3*day)
+	if err := os.WriteFile(filepath.Join(wt, ".git"), []byte("gitdir: "+git+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	age(t, filepath.Join(wt, ".git"), 60*day)
+	for _, p := range []string{idle, edited, wt} {
+		settle(p)
+	}
+	want := map[string]string{"~/Development/idle": VerdictRemove, "~/Development/edited": VerdictKeep, "~/Development/wt": VerdictKeep}
+	for _, it := range ScanProjectArtifacts(NewEnv(home, 0, nil)) {
+		if it.Verdict != want[it.Title] || it.Recommended != (it.Verdict == VerdictRemove) {
+			t.Errorf("%s: verdict=%q recommended=%v, want %q", it.Title, it.Verdict, it.Recommended, want[it.Title])
+		}
+		delete(want, it.Title)
+	}
+	if len(want) > 0 {
+		t.Errorf("not listed: %v", want)
 	}
 }

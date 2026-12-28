@@ -11,9 +11,23 @@ import (
 	"time"
 )
 
-// activeDays: projects touched more recently than this keep their build
-// folders unless the user picks them (deleting them just slows the next build).
-const activeDays = 7
+// Build folders follow the project they belong to: worked on within keepDays
+// is "keep", up to removeDays is "check yourself", older is recommended.
+const (
+	keepDays   = 14
+	removeDays = 25
+)
+
+// buildVerdict applies that rule.
+func buildVerdict(days int) string {
+	switch {
+	case days <= keepDays:
+		return VerdictKeep
+	case days <= removeDays:
+		return VerdictCheck
+	}
+	return VerdictRemove
+}
 
 // artifactDirs maps a project marker to the regenerable folders it produces.
 var artifactDirs = map[string][]string{
@@ -57,12 +71,9 @@ func ScanProjectArtifacts(e *Env) []Item {
 			Paths:       paths,
 			LastUsed:    p.LastActive,
 			Regenerable: true,
-			Recommended: days > activeDays,
-		}
-		if it.Recommended {
-			it.Detail = fmt.Sprintf("%s · rebuilds itself", strings.Join(kinds, ", "))
-		} else {
-			it.Detail = fmt.Sprintf("%s · active project, next build will be slower", strings.Join(kinds, ", "))
+			Verdict:     buildVerdict(days),
+			Recommended: days > removeDays,
+			Detail:      fmt.Sprintf("deletes only %s · your code stays", strings.Join(kinds, ", ")),
 		}
 		items = append(items, it)
 	}
@@ -74,10 +85,14 @@ func ScanProjectArtifacts(e *Env) []Item {
 		for _, d := range []string{".venv", "venv"} {
 			full := filepath.Join(p.Path, d)
 			if IsDir(full) {
+				v := buildVerdict(DaysSince(p.LastActive, e.Now))
+				if v == VerdictRemove {
+					v = VerdictProbably
+				}
 				items = append(items, Item{
 					Category: CatDev, Title: tildePath(e.Home, full), Paths: []string{full}, LastUsed: p.LastActive,
-					Regenerable: true,
-					Detail:      "Python venv · recreate with pip/uv install",
+					Regenerable: true, Verdict: v,
+					Detail: "deletes only the Python packages · your code stays · pip/uv install brings them back",
 				})
 			}
 		}
@@ -97,7 +112,7 @@ func ScanXcode(e *Env) []Item {
 			}
 			items = append(items, Item{
 				Category: CatDev, Title: "Xcode DerivedData", Paths: paths, Regenerable: true, Recommended: true,
-				Detail: fmt.Sprintf("%d build caches · Xcode rebuilds them", len(paths)),
+				Detail: fmt.Sprintf("deletes only %d build caches · your code stays · Xcode rebuilds them", len(paths)),
 			})
 		}
 	}

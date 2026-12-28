@@ -21,10 +21,10 @@ func Items() []sweep.Item {
 		// Recommended
 		{Category: sweep.CatAgents, Title: "~/code/acme-api-claude-fix-auth", Size: 1843 * mb, LastUsed: ago(12), Recommended: true, Detail: "claude/fix-auth is merged into main · clean"},
 		{Category: sweep.CatAgents, Title: "~/code/acme-api-codex-refactor", Size: 1210 * mb, LastUsed: ago(41), Recommended: true, Detail: "codex/refactor · clean · untouched, branch is kept"},
-		{Category: sweep.CatDev, Title: "Xcode DerivedData", Size: 9420 * mb, Recommended: true, Detail: "14 build caches · Xcode rebuilds them"},
-		{Category: sweep.CatDev, Title: "~/code/hackathon-2025", Size: 6250 * mb, LastUsed: ago(240), Recommended: true, Detail: "target · rebuilds itself"},
-		{Category: sweep.CatDev, Title: "~/code/weather-flutter", Size: 3120 * mb, LastUsed: ago(47), Recommended: true, Detail: ".dart_tool, build, ios/Pods · rebuilds itself"},
-		{Category: sweep.CatDev, Title: "~/code/todo-app-v7", Size: 2410 * mb, LastUsed: ago(95), Recommended: true, Detail: "node_modules · rebuilds itself"},
+		{Category: sweep.CatDev, Title: "Xcode DerivedData", Size: 9420 * mb, Recommended: true, Detail: "deletes only 14 build caches · your code stays · Xcode rebuilds them"},
+		{Category: sweep.CatDev, Title: "~/code/hackathon-2025", Size: 6250 * mb, LastUsed: ago(240), Recommended: true, Detail: "deletes only target · your code stays"},
+		{Category: sweep.CatDev, Title: "~/code/weather-flutter", Size: 3120 * mb, LastUsed: ago(47), Recommended: true, Detail: "deletes only .dart_tool, build, ios/Pods · your code stays"},
+		{Category: sweep.CatDev, Title: "~/code/todo-app-v7", Size: 2410 * mb, LastUsed: ago(95), Recommended: true, Detail: "deletes only node_modules · your code stays"},
 		{Category: sweep.CatToolchain, Title: "Flutter 3.24.5 (fvm)", Size: 3110 * mb, LastUsed: ago(3), InUse: true, Detail: "in use by weather-flutter, fvm global default"},
 		{Category: sweep.CatToolchain, Title: "Flutter 3.22.0 (fvm)", Size: 2940 * mb, LastUsed: ago(150), Recommended: true, Detail: "no project pins it · `fvm install 3.22.0` brings it back"},
 		{Category: sweep.CatToolchain, Title: "Flutter 3.19.6 (fvm)", Size: 2610 * mb, LastUsed: ago(210), Recommended: true, Detail: "no project pins it · `fvm install 3.19.6` brings it back"},
@@ -44,7 +44,7 @@ func Items() []sweep.Item {
 		{Category: sweep.CatAIData, Title: "Claude Code chats for 6 deleted folders", Size: 410 * mb, LastUsed: ago(52), Verdict: sweep.VerdictProbably, Detail: "38 chats whose project folder is gone · memory notes are kept"},
 		{Category: sweep.CatAIData, Title: "Cursor state for 4 deleted folders", Size: 350 * mb, LastUsed: ago(80), Verdict: sweep.VerdictProbably, Detail: "per-project editor state and AI chats for folders that no longer exist"},
 		{Category: sweep.CatCaches, Title: "Dart pub cache", Size: 3300 * mb, Detail: "~/.pub-cache · run `flutter pub get` again in each project after"},
-		{Category: sweep.CatDev, Title: "~/code/acme-web", Size: 1480 * mb, LastUsed: ago(0), Regenerable: true, Detail: "node_modules, .next · active project, next build will be slower"},
+		{Category: sweep.CatDev, Title: "~/code/acme-web", Size: 1480 * mb, LastUsed: ago(0), Regenerable: true, Detail: "deletes only node_modules, .next · your code stays"},
 
 		// Needs you first
 		{Category: sweep.CatDevices, Title: "Android emulator: Pixel Tablet", Size: 9800 * mb, LastUsed: ago(1), ReadOnly: true, Verdict: "close it first", Detail: "running right now · close it first"},

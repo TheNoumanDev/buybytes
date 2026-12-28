@@ -166,6 +166,20 @@ func sizeStyle(b int64) lipgloss.Style {
 	return st
 }
 
+// lastUsedStyle makes age easy to spot: recent, getting old, old.
+func lastUsedStyle(t, now time.Time) lipgloss.Style {
+	st := lipgloss.NewStyle().Bold(true)
+	switch days := sweep.DaysSince(t, now); {
+	case t.IsZero():
+		return dim
+	case days <= 14:
+		return st.Foreground(cyan)
+	case days <= 25:
+		return st.Foreground(amber)
+	}
+	return st.Foreground(orange)
+}
+
 func verdictStyle(v string) lipgloss.Style {
 	st := lipgloss.NewStyle().Bold(true)
 	switch v {
@@ -301,6 +315,14 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.notice = "copied: paste it anywhere"
 			if err := copyText(m.post); err != nil {
 				m.notice = "couldn't copy: " + err.Error()
+			}
+			return m, nil
+		case (s == "l" || s == "L") && m.post != "":
+			// Copied too: LinkedIn sometimes drops the pre-filled text.
+			_ = copyText(m.post)
+			m.notice = "opened LinkedIn: check it, then press Post (also copied, paste it if the box is empty)"
+			if err := exec.Command("open", sweep.LinkedInURL(m.post)).Run(); err != nil {
+				m.notice = "couldn't open the browser: " + err.Error()
 			}
 			return m, nil
 		case (s == "x" || s == "X") && m.post != "":
@@ -914,7 +936,7 @@ func (m *model) renderRow(r, w int) []string {
 			line += verdictStyle(it.Verdict).Render(pad(it.Verdict, verdW)) + "  "
 		}
 		if lastW > 0 {
-			line += dim.Render(pad(last, lastW)) + "  "
+			line += lastUsedStyle(it.LastUsed, m.now).Render(pad(last, lastW)) + "  "
 		}
 		if it.InUse {
 			line += lipgloss.NewStyle().Foreground(green).Render(detail)
@@ -1010,6 +1032,9 @@ func (m *model) viewConfirm() string {
 		if n <= 15 {
 			it := m.items[i]
 			b.WriteString(fmt.Sprintf("    %9s  %s\n", sweep.HumanSize(it.Size), it.Title))
+			if it.Category == sweep.CatDev { // the title is the project; say what really goes
+				b.WriteString(dim.Render("               "+ansi.Truncate(it.Detail, max(m.width-16, 30), "…")) + "\n")
+			}
 		}
 	}
 	if n > 15 {
@@ -1093,9 +1118,9 @@ func (m *model) summary(interactive bool) string {
 				keys = append(keys, [2]string{"E", fmt.Sprintf("empty them from the Trash now (%s)", sweep.HumanSize(trashed))})
 			}
 			if m.post != "" {
-				keys = append(keys, [2]string{"C", "copy share post"}, [2]string{"X", "post on X"})
+				keys = append(keys, [2]string{"L", "post on LinkedIn"}, [2]string{"X", "post on X"}, [2]string{"C", "copy"})
 				box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(accent).Padding(0, 2).MarginLeft(2)
-				b.WriteString(dim.Render("  Brag about it:") + "\n" + box.Render(m.post) + "\n\n")
+				b.WriteString(bold.Render("  Brag about it on LinkedIn or X:") + "\n" + box.Render(m.post) + "\n\n")
 			}
 			keys = append(keys, [2]string{"Q", "quit"})
 			b.WriteString("  " + keyBar(keys) + "\n")
@@ -1110,13 +1135,14 @@ func (m *model) summary(interactive bool) string {
 
 // Styles shared with the plain `buybytes scan` output.
 var (
-	Green        lipgloss.TerminalColor = green
-	Amber        lipgloss.TerminalColor = amber
-	Gray         lipgloss.TerminalColor = gray
-	Dim                                 = dim
-	ColumnHeader                        = colHdr
-	SizeStyle                           = sizeStyle
-	VerdictStyle                        = verdictStyle
+	Green         lipgloss.TerminalColor = green
+	Amber         lipgloss.TerminalColor = amber
+	Gray          lipgloss.TerminalColor = gray
+	Dim                                  = dim
+	ColumnHeader                         = colHdr
+	SizeStyle                            = sizeStyle
+	VerdictStyle                         = verdictStyle
+	LastUsedStyle                        = lastUsedStyle
 )
 
 func copyText(s string) error {

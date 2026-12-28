@@ -36,7 +36,7 @@ const (
 var CategoryHint = map[Category]string{
 	CatAgents:       "extra checkouts left by coding agents and parallel work",
 	CatAIData:       "old AI chat history, editor and AI app caches",
-	CatDev:          "temporary, they build again next time",
+	CatDev:          "only the build folders inside each project, your code stays",
 	CatToolchain:    "SDK versions, reinstall with one command",
 	CatDevices:      "re-download or recreate when you need them",
 	CatAI:           "model weights, most can be downloaded again",

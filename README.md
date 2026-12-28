@@ -9,7 +9,7 @@ one before it suggests removing it:
 | What | How it decides |
 |---|---|
 | **Git worktrees**: extra checkouts from coding agents and parallel work | Offered only if `git` says the worktree is clean. Recommended if its branch is merged or it's untouched for 30+ days |
-| **Dev builds**: Flutter `build/`, `.dart_tool`, `node_modules`, Pods, Cargo `target/`, Gradle `build/`, Python venvs | Recommended once the project is untouched for 7+ days, because they rebuild themselves |
+| **Dev builds**: Flutter `build/`, `.dart_tool`, `node_modules`, Pods, Cargo `target/`, Gradle `build/`, Python venvs | Only these folders are deleted, never your code. Worked on in the last 14 days: keep. 15 to 25 days: check yourself. Older: remove |
 | **Toolchains**: fvm Flutter versions, Gradle versions, iOS DeviceSupport, NDKs | fvm versions that no project's `.fvmrc` pins (versions in use are listed unchecked, with who uses them), Gradle versions that no project's wrapper uses |
 | **Emulators & simulators**: Android emulators, unused system images, simulator runtimes, broken simulators | Last-booted date. Emulators that are running are never offered |
 | **AI models**: Hugging Face, Ollama, LM Studio, `ckpts/` folders inside repos | Whether any of your projects mention the model, and when its weights were last read |
@@ -81,7 +81,7 @@ In the checklist:
 | `→` / `←` | Open or fold a category (YOUR CALL starts folded); on an item, show its paths |
 | `p` | Switch between Trash and permanent delete |
 | `e` | After cleaning: permanently empty what buybytes just put in the Trash |
-| `c` / `x` | After cleaning: copy a share post, or open it on X |
+| `l` / `x` / `c` | After cleaning: open a share post on LinkedIn or X, or copy it |
 
 ## Safety
 
@@ -110,8 +110,9 @@ cleaned. It only uses sizes and categories, never paths or project names.
 
 ```bash
 buybytes share          # a new roast every run
-buybytes share --copy   # copy it
-buybytes share --x      # open it on X, you press Post
+buybytes share --linkedin   # open it on LinkedIn, you press Post
+buybytes share --x          # open it on X, you press Post
+buybytes share --copy       # copy it
 ```
 
 ## For coding agents

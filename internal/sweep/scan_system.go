@@ -224,7 +224,7 @@ func repoWorktrees(e *Env, repo string) []Item {
 			Category: CatAgents, Title: tildePath(e.Home, w.path), Paths: []string{w.path}, LastUsed: last,
 			Command: []string{"git", "-C", repo, "worktree", "remove", w.path},
 		}
-		status := Run(15*time.Second, "git", "-C", w.path, "status", "--porcelain")
+		status := Run(15*time.Second, "git", "--no-optional-locks", "-C", w.path, "status", "--porcelain")
 		branch := w.branch
 		if branch == "" {
 			branch = "detached HEAD"

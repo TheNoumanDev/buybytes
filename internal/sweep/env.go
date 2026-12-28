@@ -171,6 +171,7 @@ func (e *Env) probe(dir string) bool {
 func discover(root string) ([]*Project, []string) {
 	var projects []*Project
 	var files []string
+	byDir := map[string]*Project{}
 	base := strings.Count(root, string(os.PathSeparator))
 	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -192,13 +193,30 @@ func discover(root string) ([]*Project, []string) {
 			}
 			if pr := asProject(p); pr != nil {
 				projects = append(projects, pr)
+				byDir[p] = pr
 			}
 			return nil
 		}
-		if len(files) < maxSourceFiles && sourceExts[strings.ToLower(filepath.Ext(name))] {
-			if info, err := d.Info(); err == nil && info.Size() <= maxSourceFileSize {
-				files = append(files, p)
+		ext := strings.ToLower(filepath.Ext(name))
+		if !sourceExts[ext] && !codeExts[ext] {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return nil
+		}
+		// An edit anywhere in a project counts as working on it, and on the
+		// projects it sits inside.
+		for dir := filepath.Dir(p); len(dir) >= len(root); dir = filepath.Dir(dir) {
+			if pr := byDir[dir]; pr != nil && info.ModTime().After(pr.LastActive) {
+				pr.LastActive = info.ModTime()
 			}
+			if dir == filepath.Dir(dir) {
+				break
+			}
+		}
+		if len(files) < maxSourceFiles && sourceExts[ext] && info.Size() <= maxSourceFileSize {
+			files = append(files, p)
 		}
 		return nil
 	})
@@ -230,8 +248,17 @@ func fileExists(p string) bool {
 	return err == nil && !fi.IsDir()
 }
 
-// projectActivity estimates when someone last worked in a project: git index /
-// HEAD log, marker files, and the project folder itself.
+// codeExts are extra source types that count as project activity but aren't
+// searched for model names.
+var codeExts = map[string]bool{
+	".kt": true, ".kts": true, ".java": true, ".gradle": true, ".m": true, ".mm": true, ".h": true, ".c": true,
+	".cc": true, ".cpp": true, ".rb": true, ".php": true, ".vue": true, ".svelte": true, ".html": true,
+	".css": true, ".scss": true, ".xml": true, ".plist": true, ".mdx": true,
+}
+
+// projectActivity estimates when someone last worked in a project: git
+// activity, project files, and the build folders (building it is using it).
+// discover adds edits to source files at any depth.
 func projectActivity(dir string, markers map[string]bool) time.Time {
 	var newest time.Time
 	consider := func(p string) {
@@ -239,16 +266,38 @@ func projectActivity(dir string, markers map[string]bool) time.Time {
 			newest = fi.ModTime()
 		}
 	}
-	for _, p := range []string{".git/index", ".git/logs/HEAD", ".git/HEAD", ".git"} {
-		consider(filepath.Join(dir, p))
+	git := gitDir(dir)
+	for _, p := range []string{"index", "logs/HEAD", "HEAD"} {
+		consider(filepath.Join(git, p))
 	}
 	for m := range markers {
 		consider(filepath.Join(dir, m))
+		for _, d := range artifactDirs[m] {
+			consider(filepath.Join(dir, d))
+		}
 	}
 	for _, sub := range []string{"lib", "src", "app", "."} {
 		consider(filepath.Join(dir, sub))
 	}
 	return newest
+}
+
+// gitDir is where dir's git data lives. In a worktree .git is a file that
+// points to it.
+func gitDir(dir string) string {
+	p := filepath.Join(dir, ".git")
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return p // a normal repo: .git is a folder
+	}
+	target, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "gitdir: ")
+	if !ok {
+		return p
+	}
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(dir, target)
+	}
+	return target
 }
 
 // ReferencedIn returns, for each needle, whether any project source file

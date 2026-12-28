@@ -23,7 +23,7 @@ import (
 	"github.com/muesli/termenv"
 )
 
-var version = "0.3.1"
+var version = "0.3.2"
 
 const usage = `buybytes: buy back your bytes
 
@@ -33,7 +33,8 @@ Usage:
   buybytes scan [--json]        scan and print what was found
   buybytes clean --ids a,b      remove items by id (see scan --show-ids)
   buybytes clean --recommended  remove everything marked recommended
-  buybytes share [--copy|--x]   a fun post about your last cleanup
+  buybytes share                a fun post about your last cleanup
+                                (--linkedin, --x or --copy)
   buybytes skill install        teach Claude Code / Codex to use buybytes
   buybytes mcp                  run as an MCP server for coding agents
 
@@ -76,6 +77,7 @@ func main() {
 	showIDs := fs.Bool("show-ids", false, "")
 	copyFlag := fs.Bool("copy", false, "")
 	xFlag := fs.Bool("x", false, "")
+	linkedinFlag := fs.Bool("linkedin", false, "")
 	modeFlag := fs.String("mode", "dev", "")
 	quietFlag := fs.Bool("quiet", false, "")
 	belowFlag := fs.String("if-free-below", "", "")
@@ -130,7 +132,7 @@ func main() {
 	case "mcp":
 		runMCP(home)
 	case "share":
-		runShare(home, *copyFlag, *xFlag)
+		runShare(home, *copyFlag || *linkedinFlag, *xFlag, *linkedinFlag)
 	case "skill":
 		runSkill(home, fs.Args())
 	case "demo-screen": // hidden: renders README screenshots from a made-up machine
@@ -223,6 +225,7 @@ func printTable(items []sweep.Item, all, showIDs bool) {
 		name        string
 		rows        [][]string
 		sizes       []int64
+		used        []time.Time
 		hidden      int
 		hiddenBytes int64
 	}
@@ -270,6 +273,7 @@ func printTable(items []sweep.Item, all, showIDs bool) {
 		}
 		s.rows = append(s.rows, r)
 		s.sizes = append(s.sizes, it.Size)
+		s.used = append(s.used, it.LastUsed)
 	}
 	head := []string{"SIZE", "NAME", "VERDICT", "LAST USED", "ABOUT"}
 	if showIDs {
@@ -319,7 +323,9 @@ func printTable(items []sweep.Item, all, showIDs bool) {
 					return paint(tui.SizeStyle(s.sizes[ri]), c)
 				case sizeCol + 2:
 					return paint(tui.VerdictStyle(c), c)
-				case sizeCol + 3, sizeCol + 4:
+				case sizeCol + 3:
+					return paint(tui.LastUsedStyle(s.used[ri], now), c)
+				case sizeCol + 4:
 					return paint(tui.Dim, c)
 				}
 				return c
@@ -496,7 +502,7 @@ func fail(format string, a ...any) {
 	os.Exit(1)
 }
 
-func runShare(home string, copyIt, openX bool) {
+func runShare(home string, copyIt, openX, openLinkedIn bool) {
 	c, err := sweep.LoadLast(home)
 	if err != nil {
 		fail("no cleanup to share yet: run `buybytes` and remove something first")
@@ -513,8 +519,11 @@ func runShare(home string, copyIt, openX bool) {
 	if openX {
 		_ = exec.Command("open", sweep.PostURL(post)).Run()
 	}
+	if openLinkedIn {
+		_ = exec.Command("open", sweep.LinkedInURL(post)).Run()
+	}
 	if !copyIt && !openX {
-		fmt.Fprintln(os.Stderr, "\nRun again for a different roast. --copy copies it, --x opens it on X.")
+		fmt.Fprintln(os.Stderr, "\nRun again for a different roast. --linkedin or --x opens it ready to post, --copy copies it.")
 	}
 }
 
