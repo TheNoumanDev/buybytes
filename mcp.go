@@ -7,7 +7,7 @@ import (
 	"os"
 	"sync"
 
-	"github.com/TheNoumanDev/buybytes/internal/sweep"
+	"github.com/TheNoumanDev/buybytes-cli/internal/sweep"
 )
 
 // A minimal MCP server over stdio (newline-delimited JSON-RPC 2.0), so coding

@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/TheNoumanDev/buybytes/internal/demo"
-	"github.com/TheNoumanDev/buybytes/internal/sweep"
-	"github.com/TheNoumanDev/buybytes/internal/tui"
+	"github.com/TheNoumanDev/buybytes-cli/internal/demo"
+	"github.com/TheNoumanDev/buybytes-cli/internal/sweep"
+	"github.com/TheNoumanDev/buybytes-cli/internal/tui"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-isatty"

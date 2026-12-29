@@ -1,9 +1,9 @@
 {
-  "name": "buybytes",
+  "name": "buybytes-cli",
   "owner": { "name": "buybytes" },
   "plugins": [
     {
-      "name": "buybytes",
+      "name": "buybytes-cli",
       "source": "./",
       "description": "Free disk space on a developer's Mac with the buybytes CLI."
     }

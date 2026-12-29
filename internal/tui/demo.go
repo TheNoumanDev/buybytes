@@ -4,7 +4,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/TheNoumanDev/buybytes/internal/sweep"
+	"github.com/TheNoumanDev/buybytes-cli/internal/sweep"
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"

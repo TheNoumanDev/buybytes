@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/TheNoumanDev/buybytes/internal/sweep"
+	"github.com/TheNoumanDev/buybytes-cli/internal/sweep"
 	tea "github.com/charmbracelet/bubbletea"
 )
 

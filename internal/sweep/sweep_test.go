@@ -341,10 +341,10 @@ func TestSharePostFitsATweetAndLeaksNoPaths(t *testing.T) {
 		if strings.Contains(p, "secret-client") || strings.Contains(p, "/Users") {
 			t.Errorf("post leaks a path:\n%s", p)
 		}
-		if !strings.Contains(p, "npx buybytes") || !strings.Contains(p, PackageURL) {
+		if !strings.Contains(p, "npx buybytes-cli") || !strings.Contains(p, PackageURL) {
 			t.Errorf("post must say how to try it:\n%s", p)
 		}
-		if u := LinkedInURL(p); strings.Contains(u, "+") || !strings.Contains(u, "npx%20buybytes%0A") {
+		if u := LinkedInURL(p); strings.Contains(u, "+") || !strings.Contains(u, "npx%20buybytes-cli%0A") {
 			t.Errorf("bad LinkedIn link: %s", u)
 		}
 		if !strings.Contains(p, "freed 11.0 GB") || strings.Contains(p, "Biggest") {

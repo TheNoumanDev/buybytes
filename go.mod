@@ -1,4 +1,4 @@
-module github.com/TheNoumanDev/buybytes
+module github.com/TheNoumanDev/buybytes-cli
 
 go 1.27.4
 

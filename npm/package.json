@@ -1,5 +1,5 @@
 {
-  "name": "buybytes",
+  "name": "buybytes-cli",
   "version": "0.3.3",
   "description": "Buy back your bytes! Free the disk space developers forget about: build folders, old simulators, emulators, AI models, agent worktrees, AI chat leftovers.",
   "keywords": [
@@ -14,17 +14,18 @@
     "ai",
     "claude"
   ],
-  "homepage": "https://github.com/TheNoumanDev/buybytes#readme",
+  "homepage": "https://github.com/TheNoumanDev/buybytes-cli#readme",
   "bugs": {
-    "url": "https://github.com/TheNoumanDev/buybytes/issues"
+    "url": "https://github.com/TheNoumanDev/buybytes-cli/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/TheNoumanDev/buybytes.git"
+    "url": "git+https://github.com/TheNoumanDev/buybytes-cli.git"
   },
   "license": "MIT",
   "bin": {
-    "buybytes": "bin/buybytes.js"
+    "buybytes": "bin/buybytes.js",
+    "buybytes-cli": "bin/buybytes.js"
   },
   "files": [
     "bin",

@@ -9,5 +9,5 @@ for arch in arm64 amd64; do
 done
 cp LICENSE npm/
 # npmjs.com can't see the repo's files, so point README images at GitHub.
-sed 's#](docs/screenshots/#](https://raw.githubusercontent.com/TheNoumanDev/buybytes/main/docs/screenshots/#g' README.md > npm/README.md
+sed 's#](docs/screenshots/#](https://raw.githubusercontent.com/TheNoumanDev/buybytes-cli/main/docs/screenshots/#g' README.md > npm/README.md
 cd npm && npm version "$VERSION" --no-git-tag-version --allow-same-version >/dev/null && npm pack

@@ -88,11 +88,11 @@ func SharePost(c Cleaned, seed int64) string {
 	if c.Bytes >= 50<<30 && r.Intn(2) == 0 {
 		roast = "that wasn't a mac. that was a landfill with a keyboard."
 	}
-	return fmt.Sprintf("freed %s on my mac 🧹\n\n%s\n\ntry it: npx buybytes\n%s", HumanSize(c.Bytes), roast, PackageURL)
+	return fmt.Sprintf("freed %s on my mac 🧹\n\n%s\n\ntry it: npx buybytes-cli\n%s", HumanSize(c.Bytes), roast, PackageURL)
 }
 
 // PackageURL is where people who see a share post can find buybytes.
-const PackageURL = "https://www.npmjs.com/package/buybytes"
+const PackageURL = "https://www.npmjs.com/package/buybytes-cli"
 
 // LinkedInURL opens LinkedIn's composer with the post filled in. The user
 // still presses Post.

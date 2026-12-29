@@ -5,7 +5,7 @@ package demo
 import (
 	"time"
 
-	"github.com/TheNoumanDev/buybytes/internal/sweep"
+	"github.com/TheNoumanDev/buybytes-cli/internal/sweep"
 )
 
 const (

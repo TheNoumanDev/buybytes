@@ -8,7 +8,7 @@ description: Free disk space on a developer's Mac with the buybytes CLI. Use whe
 `buybytes` scans the machine and returns everything reclaimable as JSON. You
 read it, explain it, the user decides, then you remove exactly what they chose.
 
-If `buybytes` isn't installed, use `npx buybytes@latest` in its place
+If `buybytes` isn't installed, use `npx buybytes-cli@latest` in its place
 (macOS only for now).
 
 ## 1. Scan

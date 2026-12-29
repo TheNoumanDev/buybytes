@@ -1,5 +1,5 @@
 {
-  "name": "buybytes",
+  "name": "buybytes-cli",
   "version": "0.3.3",
   "description": "Free disk space on a developer's Mac: build folders, old simulators and emulators, AI models, agent worktrees, AI chat leftovers. Scans, explains, and removes only what you approve.",
   "keywords": ["disk", "cleanup", "storage", "macos", "flutter", "xcode"]

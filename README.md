@@ -37,8 +37,8 @@ buybytes scan --mode all
 ## Install
 
 ```bash
-npx buybytes            # try it without installing
-npm i -g buybytes       # or install it
+npx buybytes-cli        # try it without installing
+npm i -g buybytes-cli   # or install it
 buybytes skill install  # teach Claude Code and Codex to use it
 ```
 
@@ -127,7 +127,7 @@ buybytes skill install
 Or as a Claude Code plugin:
 
 ```
-/plugin install buybytes --marketplace TheNoumanDev/buybytes
+/plugin install buybytes-cli --marketplace TheNoumanDev/buybytes-cli
 ```
 
 ## Run it as a job
